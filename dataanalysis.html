@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Donation Intelligence System</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+body{
+font-family:Arial;
+background:linear-gradient(135deg,#0f2027,#203a43,#2c5364);
+color:white;
+padding:20px;
+}
+.card{
+background:white;
+color:black;
+padding:15px;
+border-radius:12px;
+margin-bottom:20px;
+}
+input,button,textarea{
+padding:8px;
+margin:5px;
+border-radius:6px;
+border:1px solid #ccc;
+}
+button{
+background:#203a43;
+color:white;
+cursor:pointer;
+}
+table{
+width:100%;
+border-collapse:collapse;
+}
+th,td{
+padding:8px;
+border-bottom:1px solid #ccc;
+}
+canvas{
+background:white;
+border-radius:12px;
+padding:10px;
+margin-top:20px;
+}
+.modal{
+display:none;
+position:fixed;
+top:0;
+left:0;
+width:100%;
+height:100%;
+background:rgba(0,0,0,0.7);
+}
+.modal-content{
+background:white;
+color:black;
+padding:20px;
+width:60%;
+margin:5% auto;
+border-radius:12px;
+}
+</style>
+</head>
+<body>
+
+<h1>📊 Donation Intelligence Dashboard</h1>
+
+<div class="card">
+<h3>Add Donor</h3>
+<input type="text" id="name" placeholder="Name">
+<input type="text" id="phone" placeholder="Phone">
+<input type="number" id="amount" placeholder="Amount">
+<textarea id="comment" placeholder="Comment"></textarea><br>
+<button onclick="addDonor()">Add</button>
+<input type="file" id="csvFile">
+<button onclick="importCSV()">Import CSV</button>
+<button onclick="downloadCSV()">Export CSV</button>
+</div>
+
+<div class="card">
+<h3>Search & Filter</h3>
+<input type="text" id="searchName" placeholder="Search Name" onkeyup="renderTable()">
+<input type="text" id="searchPhone" placeholder="Search Phone" onkeyup="renderTable()">
+<input type="number" id="min" placeholder="Min Amount">
+<input type="number" id="max" placeholder="Max Amount">
+<button onclick="renderTable()">Filter</button>
+</div>
+
+<div class="card">
+<h3>Donors</h3>
+<table>
+<thead>
+<tr>
+<th>Name</th>
+<th>Phone</th>
+<th>Total</th>
+<th>Actions</th>
+</tr>
+</thead>
+<tbody id="donorTable"></tbody>
+</table>
+</div>
+
+<div class="card">
+<h3>Statistics</h3>
+<p id="stats"></p>
+</div>
+
+<div class="card">
+<h3>Charts</h3>
+<canvas id="barChart"></canvas>
+<canvas id="pieChart"></canvas>
+<canvas id="trendChart"></canvas>
+<canvas id="ogiveChart"></canvas>
+</div>
+
+<div class="card">
+<h3>AI Analytics Bot</h3>
+<input type="text" id="botQuestion" placeholder="Ask about total, median, growth, prediction...">
+<button onclick="answerBot()">Ask</button>
+<p id="botAnswer"></p>
+<h4>Smart Suggestions</h4>
+<p id="suggestions"></p>
+</div>
+
+<div class="modal" id="modal">
+<div class="modal-content">
+<div id="modalContent"></div>
+<button onclick="closeModal()">Close</button>
+</div>
+</div>
+
+<script>
+let donors=JSON.parse(localStorage.getItem("donors"))||[];
+let barChart,pieChart,trendChart,ogiveChart;
+
+function save(){localStorage.setItem("donors",JSON.stringify(donors));}
+
+function addDonor(){
+let name=document.getElementById("name").value;
+let phone=document.getElementById("phone").value;
+let amount=parseFloat(document.getElementById("amount").value);
+let comment=document.getElementById("comment").value;
+if(!name||!phone||!amount)return alert("Fill fields");
+let existing=donors.find(d=>d.phone===phone);
+if(existing){
+existing.amount+=amount;
+existing.history.push({amount,date:new Date().toLocaleDateString()});
+}else{
+donors.push({name,phone,amount,comment,history:[{amount,date:new Date().toLocaleDateString()}]});
+}
+save();renderTable();updateAll();
+}
+
+function deleteDonor(phone){
+if(confirm("Delete donor?")){
+donors=donors.filter(d=>d.phone!==phone);
+save();renderTable();updateAll();
+}
+}
+
+function openModal(phone){
+let d=donors.find(x=>x.phone===phone);
+let html=`<h3>${d.name}</h3>
+<p>Phone: ${d.phone}</p>
+<p>Total: ₹${d.amount}</p>
+<p>Comment: ${d.comment}</p>
+<button onclick="addExtra('${phone}')">Add Amount</button>
+<button onclick="editDonor('${phone}')">Edit</button>
+<hr><h4>Passbook</h4>`;
+d.history.forEach(h=>{html+=`₹${h.amount} - ${h.date}<br>`;});
+document.getElementById("modalContent").innerHTML=html;
+document.getElementById("modal").style.display="block";
+}
+
+function closeModal(){document.getElementById("modal").style.display="none";}
+
+function addExtra(phone){
+let val=parseFloat(prompt("Amount:"));
+let d=donors.find(x=>x.phone===phone);
+d.amount+=val;
+d.history.push({amount:val,date:new Date().toLocaleDateString()});
+save();renderTable();updateAll();openModal(phone);
+}
+
+function editDonor(phone){
+let d=donors.find(x=>x.phone===phone);
+d.name=prompt("Name:",d.name);
+d.phone=prompt("Phone:",d.phone);
+d.comment=prompt("Comment:",d.comment);
+save();renderTable();updateAll();openModal(d.phone);
+}
+
+function renderTable(){
+let table=document.getElementById("donorTable");
+table.innerHTML="";
+let search=document.getElementById("searchName").value.toLowerCase();
+let searchP=document.getElementById("searchPhone").value;
+let min=parseFloat(document.getElementById("min").value)||0;
+let max=parseFloat(document.getElementById("max").value)||Infinity;
+donors.filter(d=>d.name.toLowerCase().includes(search)&&d.phone.includes(searchP)&&d.amount>=min&&d.amount<=max)
+.forEach(d=>{
+table.innerHTML+=`<tr>
+<td><a href="#" onclick="openModal('${d.phone}')">${d.name}</a></td>
+<td>${d.phone}</td>
+<td>₹${d.amount}</td>
+<td><button onclick="deleteDonor('${d.phone}')">Delete</button></td>
+</tr>`;
+});
+}
+
+function calculateStats(){
+if(donors.length===0)return;
+let amounts=donors.map(d=>d.amount);
+let total=amounts.reduce((a,b)=>a+b,0);
+let avg=total/amounts.length;
+let sorted=[...amounts].sort((a,b)=>a-b);
+let median=sorted.length%2?sorted[Math.floor(sorted.length/2)]:(sorted[sorted.length/2-1]+sorted[sorted.length/2])/2;
+let mode=sorted.sort((a,b)=>amounts.filter(v=>v===a).length-amounts.filter(v=>v===b).length).pop();
+let sd=Math.sqrt(amounts.map(x=>Math.pow(x-avg,2)).reduce((a,b)=>a+b)/amounts.length);
+document.getElementById("stats").innerHTML=
+`Total: ₹${total} | Avg: ₹${avg.toFixed(2)} | Median: ₹${median} | Mode: ₹${mode} | SD: ₹${sd.toFixed(2)}`;
+}
+
+function updateAll(){
+updateCharts();calculateStats();suggestTrends();
+}
+
+function updateCharts(){
+let names=donors.map(d=>d.name);
+let amounts=donors.map(d=>d.amount);
+if(barChart)barChart.destroy();
+if(pieChart)pieChart.destroy();
+if(trendChart)trendChart.destroy();
+if(ogiveChart)ogiveChart.destroy();
+
+barChart=new Chart(barChart=document.getElementById("barChart"),{
+type:'bar',
+data:{labels:names,datasets:[{label:"Donations",data:amounts,backgroundColor:"#2c5364"}]}
+});
+
+pieChart=new Chart(document.getElementById("pieChart"),{
+type:'pie',
+data:{labels:names,datasets:[{data:amounts}]}
+});
+
+trendChart=new Chart(document.getElementById("trendChart"),{
+type:'line',
+data:{labels:donors.map(d=>d.history.length),
+datasets:[{label:"Trend",data:amounts,borderColor:"green",fill:false}]}
+});
+
+let sorted=[...amounts].sort((a,b)=>a-b);
+let cumulative=sorted.map((v,i)=>i+1);
+ogiveChart=new Chart(document.getElementById("ogiveChart"),{
+type:'line',
+data:{labels:sorted,datasets:[{label:"Ogive",data:cumulative,borderColor:"red",fill:false}]}
+});
+}
+
+function suggestTrends(){
+if(donors.length===0)return;
+let top=donors.reduce((a,b)=>a.amount>b.amount?a:b);
+let suggestion=`Top Contributor: ${top.name}. `;
+let growing=donors.filter(d=>d.history.length>1);
+if(growing.length>0)suggestion+="Likely Repeat Donors: "+growing.map(d=>d.name).join(", ");
+document.getElementById("suggestions").innerText=suggestion;
+}
+
+function answerBot(){
+let q=document.getElementById("botQuestion").value.toLowerCase();
+let amounts=donors.map(d=>d.amount);
+let total=amounts.reduce((a,b)=>a+b,0);
+let sorted=[...amounts].sort((a,b)=>a-b);
+let median=sorted[Math.floor(sorted.length/2)];
+let answer="";
+if(q.includes("total"))answer="Total Collection: ₹"+total;
+else if(q.includes("median"))answer="Median: ₹"+median;
+else if(q.includes("highest"))answer="Highest: ₹"+Math.max(...amounts);
+else if(q.includes("prediction"))answer="Based on average growth, expected next cycle approx ₹"+(total/donors.length*1.1).toFixed(0);
+else answer="Try asking about total, median, highest, prediction.";
+document.getElementById("botAnswer").innerText=answer;
+}
+
+function downloadCSV(){
+let csv="Name,Phone,Amount\n";
+donors.forEach(d=>csv+=`${d.name},${d.phone},${d.amount}\n`);
+let blob=new Blob([csv],{type:"text/csv"});
+let a=document.createElement("a");
+a.href=URL.createObjectURL(blob);
+a.download="donors.csv";
+a.click();
+}
+
+function importCSV(){
+let file=document.getElementById("csvFile").files[0];
+let reader=new FileReader();
+reader.onload=function(e){
+let lines=e.target.result.split("\n");
+lines.slice(1).forEach(l=>{
+let [name,phone,amount]=l.split(",");
+if(name&&phone&&amount){
+donors.push({name,phone,amount:parseFloat(amount),comment:"",history:[{amount:parseFloat(amount),date:new Date().toLocaleDateString()}]});
+}
+});
+save();renderTable();updateAll();
+};
+reader.readAsText(file);
+}
+
+renderTable();updateAll();
+</script>
+
+</body>
+</html>
